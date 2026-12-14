@@ -1,0 +1,50 @@
+name: Tip of the week agent
+
+on:
+    schedule:
+        # Wednesdays, so there is time to review and merge the PR before Monday's post
+        - cron: '0 10 * * 3'
+    workflow_dispatch:
+
+permissions:
+    contents: write
+    pull-requests: write
+
+concurrency:
+    group: tip-of-the-week-agent
+
+jobs:
+    refresh-tips:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  # The agent reads git history to see which tips were added and when
+                  fetch-depth: 0
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 18
+                  cache: yarn
+
+            - run: yarn install --frozen-lockfile
+
+            - name: Skip if a tip PR is still waiting for review
+              id: open-pr
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  gh label create tip-of-the-week --color FBCA04 --description 'Opened by the tip of the week agent' 2>/dev/null || true
+                  echo "count=$(gh pr list --label tip-of-the-week --state open --json number --jq length)" >> "$GITHUB_OUTPUT"
+
+            - uses: anthropics/claude-code-action@v1
+              if: steps.open-pr.outputs.count == '0'
+              with:
+                  anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+                  github_token: ${{ secrets.GITHUB_TOKEN }}
+                  prompt: Follow the instructions in .github/tip-of-the-week-agent.md.
+                  claude_args: >-
+                      --model claude-opus-5-5
+                      --max-turns 80
+                      --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Bash(date:*),Bash(yarn compile),Bash(yarn lint),Bash(npx prettier --write src/tip-of-the-week.ts),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b tip-of-the-week/:*),Bash(git add src/tip-of-the-week.ts),Bash(git commit:*),Bash(git push -u origin tip-of-the-week/:*),Bash(gh pr create:*)"

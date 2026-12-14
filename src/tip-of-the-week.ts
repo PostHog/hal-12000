@@ -1,8 +1,17 @@
+import { DateTime } from 'luxon'
+
 import { app } from './app'
 
 type Tip = [headline: string, extraDetail: string]
 
-/** Useful pieces of PostHog knowledge. */
+/**
+ * Fresh tips, each queued for the Monday (Europe/London date, YYYY-MM-DD) it gets posted on.
+ * The tip of the week agent (.github/workflows/tip-of-the-week-agent.yml) tops this up every week via a PR.
+ * When a date is in the past, the agent moves the tip into POSTHOG_TIPS if it is evergreen, or removes it.
+ */
+const SCHEDULED_TIPS: Record<string, Tip> = {}
+
+/** Useful pieces of PostHog knowledge. Posted in rotation when no tip is scheduled for the week. */
 const POSTHOG_TIPS: Tip[] = [
     ['The average hedgehog has 7,000 spines, each 2.5 cm (1 in) long.', 'Now you know.'],
     [
@@ -20,7 +29,7 @@ const POSTHOG_TIPS: Tip[] = [
         'Lottie joined shortly after this attempt at artistry.',
     ],
     [
-        'The initial version of Max AI – built during the Aruba hackathon – hallucinated a character called Hoge, claiming that that was the name of our mascot.',
+        'The initial version of Max AI (now PostHog AI) – built during the Aruba hackathon – hallucinated a character called Hoge, claiming that that was the name of our mascot.',
         'The first rule of Hoge is: we do not talk about Hoge.',
     ],
     [
@@ -28,24 +37,24 @@ const POSTHOG_TIPS: Tip[] = [
         "This way works even if they aren't using the snippet",
     ],
     [
-        "You can create a URL-based notebook by visiting https://us.posthog.com/canvas. Any edits will be reflected in the URL which you can easily copy and share with anyone on the team.",
-        "Great for support if you want to share an insight without modifying anything in a users account",
+        'You can create a URL-based notebook by visiting https://us.posthog.com/canvas. Any edits will be reflected in the URL which you can easily copy and share with anyone on the team.',
+        'Great for support if you want to share an insight without modifying anything in a users account',
     ],
     [
-        "Got a question? #at-posthog-anything works great as a first pass for product and handbook questions! If you're looking for something in the handbook, try adding 'As a PostHog employee' to give Max more context.",
+        "Got a question? #at-posthog-anything works great as a first pass for product and handbook questions! If you're looking for something in the handbook, try adding 'As a PostHog employee' to give PostHog AI more context.",
         "This is particularly helpful for new folks with lots of questions, or simply if you just don't feel like talking to anyone today. We've all been there.",
     ],
     [
-        "Get to the `company-internal` repo faster by typing <https://github.com/posthog/ops|github.com/posthog/ops>.",
-        "Now what will you build with all that time you just saved?",
+        'Get to the `company-internal` repo faster by typing <https://github.com/posthog/ops|github.com/posthog/ops>.',
+        'Now what will you build with all that time you just saved?',
     ],
     [
-        "Anyone can add or edit a tip of the week by visiting https://github.com/PostHog/hal-12000/blob/main/src/tip-of-the-week.ts",
-        "Meta, I know",
+        'Anyone can add or edit a tip of the week by visiting https://github.com/PostHog/hal-12000/blob/main/src/tip-of-the-week.ts. An agent also proposes fresh tips every week – review its PRs if you want a say in what gets posted.',
+        'Meta, I know',
     ],
     [
         "If you don't want to wait for the all hands recording to be posted in #general it gets added to the calendar event shortly after the meeting ends",
-        "Now you have no excuse to miss everybodys favourite weekly TV show",
+        'Now you have no excuse to miss everybodys favourite weekly TV show',
     ],
     [
         'Hedgehogs are not rodents! They are part of the Erinaceinae subfamily, which is a group of mammals.',
@@ -54,6 +63,10 @@ const POSTHOG_TIPS: Tip[] = [
 ]
 
 function getCurrentTipOfTheWeek(): Tip {
+    const scheduledTip = SCHEDULED_TIPS[DateTime.now().setZone('Europe/London').toISODate()]
+    if (scheduledTip) {
+        return scheduledTip
+    }
     const unixWeekNumber = Math.floor(Date.now() / (86400 * 1000 * 7))
     return POSTHOG_TIPS[unixWeekNumber % POSTHOG_TIPS.length]
 }
