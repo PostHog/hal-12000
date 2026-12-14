@@ -25,9 +25,11 @@ HAL 12000 requires the following bot token scopes to work properly:
 
 ### Tip of the week
 
-Every Monday HAL posts a tip from [`src/tip-of-the-week.ts`](src/tip-of-the-week.ts) in #general. Tips in `SCHEDULED_TIPS` are posted on their date; in other weeks HAL rotates through `POSTHOG_TIPS`.
+HAL posts the dated tip from [`src/tip-of-the-week.ts`](src/tip-of-the-week.ts) in #general at 09:00 London time on Mondays. Each tip includes its source. An empty Monday or a topic already scheduled in the prior 26 weeks is skipped. The dated entries retain the scheduling history used by this check.
 
-Every Wednesday an agent ([workflow](.github/workflows/tip-of-the-week-agent.yml), [instructions](.github/tip-of-the-week-agent.md)) checks the existing tips for staleness, queues fresh tips for the next 4 Mondays and opens a PR labelled `tip-of-the-week`. Merge it before Monday for the new tips to go out. It needs the `ANTHROPIC_API_KEY` repository secret, and you can also run it manually from the Actions tab.
+The [Wednesday workflow](.github/workflows/tip-of-the-week-agent.yml) follows the [editorial instructions](.github/tip-of-the-week-agent.md) to recheck and fill the next four Mondays. It opens a PR for human review when the queue changes. Review the linked source alongside each change and merge before the affected Monday. A pending refresh PR pauses new drafts until it is resolved.
+
+The refresh workflow needs the `ANTHROPIC_API_KEY` repository secret and GitHub Actions permission to create pull requests. Run it once from the Actions tab after merging to verify the setup. The initial queue can post before the first refresh.
 
 ### Configuration
 
