@@ -1,0 +1,95 @@
+name: Tip of the week agent
+
+on:
+    schedule:
+        - cron: '0 10 * * 3'
+    workflow_dispatch:
+
+permissions:
+    contents: write
+    pull-requests: write
+
+concurrency:
+    group: tip-of-the-week-agent
+
+jobs:
+    refresh-tips:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+              with:
+                  node-version: 18
+                  cache: yarn
+
+            - run: yarn install --frozen-lockfile
+
+            - name: Check for an outstanding refresh PR
+              id: open-pr
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  gh label create tip-of-the-week --color FBCA04 --description 'Tip queue refresh' --force
+                  count=$(gh pr list --label tip-of-the-week --state open --json number --jq length)
+                  echo "count=$count" >> "$GITHUB_OUTPUT"
+                  if [ "$count" -gt 0 ]; then
+                      echo 'A tip refresh PR is waiting for review.' >> "$GITHUB_STEP_SUMMARY"
+                  fi
+
+            - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+              if: steps.open-pr.outputs.count == '0'
+              env:
+                  TZ: Europe/London
+              with:
+                  anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+                  github_token: ${{ secrets.GITHUB_TOKEN }}
+                  prompt: Follow the instructions in .github/tip-of-the-week-agent.md.
+                  claude_args: >-
+                      --model claude-opus-5-5
+                      --permission-mode default
+                      --max-turns 35
+                      --allowedTools "Read,Edit,Glob,Grep,WebFetch,WebSearch,Bash(date +%F),Bash(git log -p -- src/tip-of-the-week.ts)"
+
+            - name: Validate and open a review PR
+              if: steps.open-pr.outputs.count == '0'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  tip_file=src/tip-of-the-week.ts
+                  changes=$(git status --porcelain)
+                  if [ -z "$changes" ]; then exit 0; fi
+                  if [ "$changes" != " M $tip_file" ]; then
+                      echo 'Expected only an unstaged change to the tip file.' >&2
+                      exit 1
+                  fi
+                  outside_queue() {
+                      awk '/^const SCHEDULED_TIPS: .* = \{$/ { print; in_queue = 1; next } in_queue && /^\}$/ { in_queue = 0 } !in_queue' "$@"
+                  }
+                  git show "HEAD:$tip_file" | outside_queue > "$RUNNER_TEMP/tip-before"
+                  outside_queue "$tip_file" > "$RUNNER_TEMP/tip-after"
+                  diff -u "$RUNNER_TEMP/tip-before" "$RUNNER_TEMP/tip-after"
+                  yarn prettier --write "$tip_file"
+                  if git diff --quiet -- "$tip_file"; then exit 0; fi
+                  yarn compile
+                  yarn lint
+
+                  branch="tip-of-the-week/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+                  base=$(git rev-parse HEAD)
+                  gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                      -f ref="refs/heads/$branch" -f sha="$base" > /dev/null
+                  jq -n --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" --arg base "$base" \
+                      --arg path "$tip_file" --arg contents "$(base64 -w0 "$tip_file")" \
+                      '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { signature { isValid } } } }",
+                        variables: {input: {branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                          expectedHeadOid: $base, message: {headline: "Refresh the tip of the week queue"},
+                          fileChanges: {additions: [{path: $path, contents: $contents}]}}}}' \
+                      | gh api graphql --input - \
+                      | jq -e '.data.createCommitOnBranch.commit.signature.isValid == true' > /dev/null
+                  gh pr create --base main --head "$branch" --label tip-of-the-week \
+                      --title 'Refresh the tip of the week queue' \
+                      --body 'Review the dated queue changes against their source links. HAL posts only the entry for the current Monday.'

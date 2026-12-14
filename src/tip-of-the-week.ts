@@ -1,75 +1,74 @@
+import { DateTime } from 'luxon'
+
 import { app } from './app'
 
-type Tip = [headline: string, extraDetail: string]
+type Tip = {
+    topic: string
+    headline: string
+    extraDetail: string
+    source: string
+}
 
-/** Useful pieces of PostHog knowledge. */
-const POSTHOG_TIPS: Tip[] = [
-    ['The average hedgehog has 7,000 spines, each 2.5 cm (1 in) long.', 'Now you know.'],
-    [
-        'A fellow Hoglet did an awesome job, or went out of their way?\nTo give them a token of appreciation, use the `/kudos @person for <reason>` command!',
-        'Each kudos gets a mention in the all-hands.',
-    ],
-    [
-        `Why's PostHog called PostHog?\n` +
-            `"Post" refers to _ex post facto_ (after the fact) analysis, which is facilitated by autocapture (whereas custom events must be instrumented _ex ante_, before the fact).\n` +
-            `"Hog" is just because the collective noun for a group of hedgehogs is "array", which is great.`,
-        "It's NOT about _posting_ any _hogs_.",
-    ],
-    [
-        'The original version of the PostHog logo was drawn by James Hawkins. It is affectionately known as <https://res.cloudinary.com/dmukukwp6/image/upload/v1710055416/posthog.com/contents/images/blog/drawing-hedgehogs/hairy-thumb-logo.jpeg|the hairy thumb>.',
-        'Lottie joined shortly after this attempt at artistry.',
-    ],
-    [
-        'The initial version of Max AI – built during the Aruba hackathon – hallucinated a character called Hoge, claiming that that was the name of our mascot.',
-        'The first rule of Hoge is: we do not talk about Hoge.',
-    ],
-    [
-        "Debugging a customer issue? You can get a customer's config from their site and show logs by appending `?__posthog_debug=true` to the url, e.g. https://app.mywebsite.com/login?__posthog_debug=true.",
-        "This way works even if they aren't using the snippet",
-    ],
-    [
-        "You can create a URL-based notebook by visiting https://us.posthog.com/canvas. Any edits will be reflected in the URL which you can easily copy and share with anyone on the team.",
-        "Great for support if you want to share an insight without modifying anything in a users account",
-    ],
-    [
-        "Got a question? #at-posthog-anything works great as a first pass for product and handbook questions! If you're looking for something in the handbook, try adding 'As a PostHog employee' to give Max more context.",
-        "This is particularly helpful for new folks with lots of questions, or simply if you just don't feel like talking to anyone today. We've all been there.",
-    ],
-    [
-        "Get to the `company-internal` repo faster by typing <https://github.com/posthog/ops|github.com/posthog/ops>.",
-        "Now what will you build with all that time you just saved?",
-    ],
-    [
-        "Anyone can add or edit a tip of the week by visiting https://github.com/PostHog/hal-12000/blob/main/src/tip-of-the-week.ts",
-        "Meta, I know",
-    ],
-    [
-        "If you don't want to wait for the all hands recording to be posted in #general it gets added to the calendar event shortly after the meeting ends",
-        "Now you have no excuse to miss everybodys favourite weekly TV show",
-    ],
-    [
-        'Hedgehogs are not rodents! They are part of the Erinaceinae subfamily, which is a group of mammals.',
-        'It is considered rude to tell a hedgehog that it is a rodent.',
-    ],
-]
-
-function getCurrentTipOfTheWeek(): Tip {
-    const unixWeekNumber = Math.floor(Date.now() / (86400 * 1000 * 7))
-    return POSTHOG_TIPS[unixWeekNumber % POSTHOG_TIPS.length]
+// Keep past dates as a record of scheduled topics. Only today's entry can go to Slack.
+const SCHEDULED_TIPS: Record<string, Tip> = {
+    '2026-12-21': {
+        topic: 'pin-insight-to-home',
+        headline: 'Got an insight you open every morning? In the new PostHog UI, click `Add to home` on the insight.',
+        extraDetail: 'Tomorrow-you gets one fewer tab to find.',
+        source: 'https://posthog.com/blog/accidentally-launched-new-ui',
+    },
+    '2026-12-28': {
+        topic: 'share-a-private-session-replay',
+        headline: 'Sending a replay to a teammate? Open `Share` and copy the private link for people on your project.',
+        extraDetail: 'The replay stays behind your project permissions.',
+        source: 'https://posthog.com/docs/session-replay/sharing',
+    },
+    '2027-01-04': {
+        topic: 'wednesday-cross-team-meeting-slot',
+        headline:
+            'Need to get two teams together? There’s a Wednesday slot reserved for cross-team meetings every other week.',
+        extraDetail: 'Keep recurring standups and 1:1s out of that slot so it’s free when you need it.',
+        source: 'https://posthog.com/handbook/getting-started/meetings#weekly-schedule',
+    },
+    '2027-01-11': {
+        topic: 'subscribe-to-selected-dashboard-insights',
+        headline:
+            'When you subscribe to a dashboard, you can choose which insights show up in the Slack or email report.',
+        extraDetail: 'Send the three charts people read.',
+        source: 'https://posthog.com/docs/product-analytics/subscriptions#selecting-insights-for-dashboard-subscriptions',
+    },
 }
 
 export async function shoutAboutTipOfTheWeek(): Promise<void> {
-    const [headline, extraDetail] = getCurrentTipOfTheWeek()
+    const now = DateTime.now().setZone('Europe/London')
+    const date = now.toISODate()
+    const tip = SCHEDULED_TIPS[date]
+    if (!tip) {
+        console.info(`Skipping tip of the week: no tip scheduled for ${date}`)
+        return
+    }
+
+    const cooldownStart = now.minus({ weeks: 26 }).toISODate()
+    const repeatedTopic = Object.entries(SCHEDULED_TIPS).some(
+        ([scheduledDate, previousTip]) =>
+            scheduledDate >= cooldownStart && scheduledDate < date && previousTip.topic === tip.topic
+    )
+    if (repeatedTopic) {
+        console.info(`Skipping tip of the week: ${tip.topic} already scheduled in the past 26 weeks`)
+        return
+    }
+
+    const { headline, extraDetail, source } = tip
     await app.client.chat.postMessage({
         channel: 'general',
-        text: `*Tip of the week*:\n*${headline}*\n_${extraDetail}_`,
+        text: `*Tip of the week*:\n*${headline}*\n_${extraDetail}_\n<${source}|Source>`,
         unfurl_links: false,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `*Tip of the week:*\n${headline}\n_${extraDetail}_`,
+                    text: `*Tip of the week:*\n${headline}\n_${extraDetail}_\n<${source}|Source>`,
                 },
             },
             {
@@ -77,7 +76,7 @@ export async function shoutAboutTipOfTheWeek(): Promise<void> {
                 elements: [
                     {
                         type: 'mrkdwn',
-                        text: 'You can add a tip of the week too! <https://github.com/PostHog/hal-12000/edit/main/src/tip-of-the-week.ts|Click here to edit them>',
+                        text: '<https://github.com/PostHog/hal-12000/edit/main/src/tip-of-the-week.ts|Suggest a tip or flag a correction>',
                     },
                 ],
             },
